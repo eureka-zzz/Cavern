@@ -74,7 +74,7 @@ public class MainWindowStringsHU : MainWindowStrings {
         Set("Start", "Renderelés indítása...");
         Set("ExpOk", "Befejezve!");
         Set("Error", "Hiba");
-        Set("FiltI", "Impulzusválasz csomagok|*.wav");
+        Set("FiltI", "Impulzusválasz csomagok|*.wav;*.sofa|RIFF WAVE HRIR|*.wav|SOFA HRTF/HRIR|*.sofa");
         Set("FiltF", "Cavern QuickEQ konvolúciós EQ-k|*.txt");
         Set("FiltC", "Ütköző mintavételezési frekvenciák: a fejhallgató virtualizáció és a kimeneti szűrők csak akkor működnek együtt, ha a mintavételezési " +
             "frekvenciájuk egyezik. Egyiküknek mennie kell.");

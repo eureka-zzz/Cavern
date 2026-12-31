@@ -27,23 +27,28 @@ public partial class MainWindow {
     PostRenderReport report;
 
     /// <summary>
-    /// Try to load a HRIR file and return true on success.
+    /// Try to load a HRIR file (RIFF WAVE or SOFA) and return true on success.
     /// If the file is invalid, an optional error message popup can be displayed.
     /// </summary>
     bool TryLoadHRIR(bool popupOnError) {
-        RIFFWaveReader file;
         try {
-            file = new RIFFWaveReader(Settings.Default.hrirPath);
-            file.ReadHeader();
+            string path = Settings.Default.hrirPath;
+            if (path.EndsWith(".sofa", StringComparison.OrdinalIgnoreCase)) {
+                (VirtualChannel[] channels, int sampleRate, float referenceDistance) = SOFAImporter.Load(path);
+                VirtualizerFilter.Override(channels, sampleRate, referenceDistance);
+            } else {
+                RIFFWaveReader file = new(path);
+                file.ReadHeader();
+                VirtualizerFilter.Override(VirtualChannel.Parse(new MultichannelWaveform(file.ReadMultichannelAfterHeader()), file.SampleRate),
+                    file.SampleRate);
+            }
+            return true;
         } catch (Exception e) {
             if (popupOnError) {
                 Error(string.Format(language["IrErr"], e.Message));
             }
             return false;
         }
-        VirtualizerFilter.Override(VirtualChannel.Parse(new MultichannelWaveform(file.ReadMultichannelAfterHeader()), file.SampleRate),
-            file.SampleRate);
-        return true;
     }
 
     /// <summary>

@@ -71,7 +71,7 @@ public class MainWindowStringsZH : MainWindowStrings {
         Set("Start", "开始渲染...");
         Set("ExpOk", "完成！");
         Set("Error", "错误");
-        Set("FiltI", "脉冲响应包|*.wav");
+        Set("FiltI", "脉冲响应包|*.wav;*.sofa|RIFF WAVE HRIR|*.wav|SOFA HRTF/HRIR|*.sofa");
         Set("FiltF", "Cavern QuickEQ卷积均衡器|*.txt");
         Set("FiltC", "采样率冲突：耳机虚拟化和输出滤波只有在采样率匹配时才能同时工作。必须去掉一个。");
         Set("FFRea", "就绪！");

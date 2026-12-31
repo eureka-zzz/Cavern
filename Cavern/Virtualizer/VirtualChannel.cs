@@ -66,13 +66,20 @@ namespace Cavern.Virtualizer {
         /// <summary>
         /// Constructs a virtualizable channel with impulse responses for both ears.
         /// </summary>
-        public VirtualChannel(float x, float y, float[] leftEarIR, float[] rightEarIR, int sampleRate, float crossoverFrequency, bool LFE) {
+        public VirtualChannel(float x, float y, float[] leftEarIR, float[] rightEarIR, int sampleRate, float crossoverFrequency, bool LFE) :
+            this(x, y, leftEarIR, rightEarIR, y % 180 > 0 ? GetDelay(y % 180) : 0, y < 0 ? GetDelay(-y) : 0, sampleRate, crossoverFrequency, LFE) { }
+
+        /// <summary>
+        /// Constructs a virtualizable channel with impulse responses for both ears and explicit ear delays in samples.
+        /// </summary>
+        public VirtualChannel(float x, float y, float[] leftEarIR, float[] rightEarIR, int leftDelay, int rightDelay,
+            int sampleRate, float crossoverFrequency, bool LFE = false) {
             this.x = x;
             this.y = y;
             this.LFE = LFE;
             active = true;
             Crossover = new Crossover(sampleRate, crossoverFrequency);
-            Filter = new DualConvolver(leftEarIR, rightEarIR, y % 180 > 0 ? GetDelay(y % 180) : 0, y < 0 ? GetDelay(-y) : 0);
+            Filter = new DualConvolver(leftEarIR, rightEarIR, Math.Max(0, leftDelay), Math.Max(0, rightDelay));
         }
 
         /// <summary>

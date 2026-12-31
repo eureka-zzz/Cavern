@@ -89,9 +89,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: cavernize-latest
+          tag_name: ${{ github.ref_name == 'master' && 'cavernize-latest' || format('cavernize-{0}', github.ref_name) }}
           prerelease: true
-          name: "Cavernize CLI & GUI @${{ steps.meta.outputs.ShortHash }} [${{ steps.meta.outputs.CurrentDate }}]"
+          name: "Cavernize CLI & GUI (${{ github.ref_name }}) @${{ steps.meta.outputs.ShortHash }} [${{ steps.meta.outputs.CurrentDate }}]"
           files: |
             build/CavernizeCLI-win-x64.zip
             build/CavernizeCLI-linux-x64.zip

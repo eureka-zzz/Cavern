@@ -72,7 +72,7 @@ public class MainWindowStrings() : LanguageBase<MainWindowStrings>(new() {
     ["Start"] = "Starting render...",
     ["ExpOk"] = "Finished!",
     ["Error"] = "Error",
-    ["FiltI"] = "Impulse response packages|*.wav",
+    ["FiltI"] = "Impulse response packages|*.wav;*.sofa|RIFF WAVE HRIR|*.wav|SOFA HRTF/HRIR|*.sofa",
     ["FiltF"] = "Cavern QuickEQ Convolution EQs|*.txt",
     ["FiltC"] = "Conflicting sample rates: headphone virtualization and output filtering can only work together if their sample rates match. One of them has to go.",
     ["FFRea"] = "Ready!",
