@@ -1,0 +1,98 @@
+name: Build Cavernize (CLI & GUI)
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BUILD_CONFIGURATION: Release
+
+jobs:
+  build-cavernize:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Get build metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $date = Get-Date -Format "yyyy-MM-dd"
+          $hash = git rev-parse --short=7 HEAD
+          "CurrentDate=$date" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "ShortHash=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+
+      - name: Restore dependencies
+        run: |
+          dotnet restore CavernSamples/CavernizeCLI/CavernizeCLI.csproj
+          dotnet restore CavernSamples/CavernizeGUI/CavernizeGUI.csproj
+          dotnet restore Tests/Test.Cavernize.Logic/Test.Cavernize.Logic.csproj
+          dotnet restore Tests/Test.CavernizeGUI/Test.CavernizeGUI.csproj
+
+      - name: Run Cavernize tests
+        run: |
+          dotnet test Tests/Test.Cavernize.Logic/Test.Cavernize.Logic.csproj -c ${{ env.BUILD_CONFIGURATION }} --no-restore --verbosity normal
+          dotnet test Tests/Test.CavernizeGUI/Test.CavernizeGUI.csproj -c ${{ env.BUILD_CONFIGURATION }} --no-restore --verbosity normal
+
+      - name: Publish CavernizeCLI (win-x64)
+        run: dotnet publish CavernSamples/CavernizeCLI/CavernizeCLI.csproj -c ${{ env.BUILD_CONFIGURATION }} -r win-x64 --self-contained false -o build/CavernizeCLI-win-x64
+
+      - name: Publish CavernizeCLI (linux-x64)
+        run: dotnet publish CavernSamples/CavernizeCLI/CavernizeCLI.csproj -c ${{ env.BUILD_CONFIGURATION }} -r linux-x64 --self-contained false -o build/CavernizeCLI-linux-x64
+
+      - name: Publish CavernizeGUI (win-x64)
+        run: dotnet publish CavernSamples/CavernizeGUI/CavernizeGUI.csproj -c ${{ env.BUILD_CONFIGURATION }} -r win-x64 --self-contained false -o build/CavernizeGUI-win-x64
+
+      - name: Clean debug symbols and XML docs from publish output
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path build -Include *.pdb,*.xml -Recurse | Remove-Item -Force
+
+      - name: Package zip archives
+        shell: pwsh
+        run: |
+          Compress-Archive -Path build/CavernizeCLI-win-x64/* -DestinationPath build/CavernizeCLI-win-x64.zip -Force
+          Compress-Archive -Path build/CavernizeCLI-linux-x64/* -DestinationPath build/CavernizeCLI-linux-x64.zip -Force
+          Compress-Archive -Path build/CavernizeGUI-win-x64/* -DestinationPath build/CavernizeGUI-win-x64.zip -Force
+
+      - name: Upload CavernizeCLI (win-x64) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CavernizeCLI-win-x64_${{ steps.meta.outputs.CurrentDate }}@${{ steps.meta.outputs.ShortHash }}
+          path: build/CavernizeCLI-win-x64/
+
+      - name: Upload CavernizeCLI (linux-x64) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CavernizeCLI-linux-x64_${{ steps.meta.outputs.CurrentDate }}@${{ steps.meta.outputs.ShortHash }}
+          path: build/CavernizeCLI-linux-x64/
+
+      - name: Upload CavernizeGUI (win-x64) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CavernizeGUI-win-x64_${{ steps.meta.outputs.CurrentDate }}@${{ steps.meta.outputs.ShortHash }}
+          path: build/CavernizeGUI-win-x64/
+
+      - name: Publish GitHub Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: cavernize-latest
+          prerelease: true
+          name: "Cavernize CLI & GUI @${{ steps.meta.outputs.ShortHash }} [${{ steps.meta.outputs.CurrentDate }}]"
+          files: |
+            build/CavernizeCLI-win-x64.zip
+            build/CavernizeCLI-linux-x64.zip
+            build/CavernizeGUI-win-x64.zip
