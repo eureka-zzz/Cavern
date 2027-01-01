@@ -81,6 +81,11 @@ namespace Cavern {
         long delay;
 
         /// <summary>
+        /// Per-source direct binaural HRTF processor when a full-sphere HRTF database is active.
+        /// </summary>
+        ObjectHRTFProcessor objectHrtf;
+
+        /// <summary>
         /// Keeps a value in the given array, if it's smaller than any of its contents.
         /// </summary>
         /// <param name="target">Array reference</param>
@@ -228,7 +233,13 @@ namespace Cavern {
                     }
 
                     // Final mixing
-                    Listener.Renderer.Render(listener, this, direction, samples, rendered, Volume * rolloffDistance * SpatialBlend);
+                    if (Listener.HeadphoneVirtualizer && VirtualizerFilter.ObjectDatabase != null) {
+                        objectHrtf ??= new ObjectHRTFProcessor();
+                        objectHrtf.Process(VirtualizerFilter.ObjectDatabase, direction, samples,
+                            Volume * rolloffDistance * SpatialBlend, rendered, LFE);
+                    } else {
+                        Listener.Renderer.Render(listener, this, direction, samples, rendered, Volume * rolloffDistance * SpatialBlend);
+                    }
                 }
             }
             return rendered;

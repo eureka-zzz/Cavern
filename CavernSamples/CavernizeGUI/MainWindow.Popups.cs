@@ -34,8 +34,7 @@ public partial class MainWindow {
         try {
             string path = Settings.Default.hrirPath;
             if (path.EndsWith(".sofa", StringComparison.OrdinalIgnoreCase)) {
-                (VirtualChannel[] channels, int sampleRate, float referenceDistance) = SOFAImporter.Load(path);
-                VirtualizerFilter.Override(channels, sampleRate, referenceDistance);
+                VirtualizerFilter.Override(SOFAImporter.Load(path));
             } else {
                 RIFFWaveReader file = new(path);
                 file.ReadHeader();

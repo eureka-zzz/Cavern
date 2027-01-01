@@ -21,6 +21,11 @@ namespace Cavern.Virtualizer {
         public static float ReferenceDistance { get; private set; } = defaultDistance;
 
         /// <summary>
+        /// Active full-sphere HRTF database for direct per-object binaural rendering. Null when using virtual-speaker HRIRs.
+        /// </summary>
+        public static ObjectHRTFDatabase ObjectDatabase { get; private set; }
+
+        /// <summary>
         /// Number of virtual channels.
         /// </summary>
         public static int VirtualChannels => SpatialChannels.Length;
@@ -83,15 +88,27 @@ namespace Cavern.Virtualizer {
         /// Apply a new set of HRIR filters, and specify what distance from the subject was the speaker when they were created.
         /// </summary>
         public static void Override(VirtualChannel[] channels, int sampleRate, float referenceDistance) {
+            ObjectDatabase = null;
             SpatialChannels = channels;
             FilterSampleRate = sampleRate;
             ReferenceDistance = referenceDistance;
         }
 
         /// <summary>
+        /// Apply a full-sphere HRTF database for direct per-object binaural rendering.
+        /// </summary>
+        public static void Override(ObjectHRTFDatabase database) {
+            ObjectDatabase = database ?? throw new ArgumentNullException(nameof(database));
+            SpatialChannels = new[] { new VirtualChannel(0, -90), new VirtualChannel(0, 90) };
+            FilterSampleRate = database.SampleRate;
+            ReferenceDistance = database.ReferenceDistance;
+        }
+
+        /// <summary>
         /// Restore the default HRIR filter set.
         /// </summary>
         public static void Reset() {
+            ObjectDatabase = null;
             SpatialChannels = GetDefaultHRIRSet();
             FilterSampleRate = defaultSampleRate;
             ReferenceDistance = defaultDistance;
@@ -173,6 +190,9 @@ namespace Cavern.Virtualizer {
         /// if the configuration matches the virtualization layout and filter sample rate.
         /// </summary>
         public void Process(float[] output, int sampleRate) {
+            if (ObjectDatabase != null) {
+                return;
+            }
             int channels = Listener.Channels.Length;
             blockSize = output.Length / channels;
             if (originalSplit == null || sampleRate != FilterSampleRate) {

@@ -1,3 +1,5 @@
+using System.Numerics;
+
 using PureHDF;
 
 using Cavern.Virtualizer;
@@ -6,23 +8,13 @@ namespace Cavernize.Logic.Rendering;
 
 /// <summary>
 /// Native reader for AES69 SOFA (Spatially Oriented Format for Acoustics) HRIR/BRIR files.
+/// Loads all measured 3D directions for direct per-object binaural rendering.
 /// </summary>
 public static class SOFAImporter {
     /// <summary>
-    /// Canonical 16-channel 3D dome matching Cavern's default virtualizer layout (x = elevation, y = azimuth).
+    /// Load every measurement in a SOFA file into an <see cref="ObjectHRTFDatabase"/>.
     /// </summary>
-    static readonly (float X, float Y)[] canonicalDome = [
-        (0, 0), (-45, 0),
-        (0, -45), (0, 45), (-45, -45), (-45, 45),
-        (0, -90), (0, 90), (-45, -90), (-45, 90),
-        (0, -135), (0, 135), (-45, -135), (-45, 135),
-        (0, 180), (-45, 180)
-    ];
-
-    /// <summary>
-    /// Load a SOFA file and build a <see cref="VirtualChannel"/> set for <see cref="VirtualizerFilter"/>.
-    /// </summary>
-    public static (VirtualChannel[] Channels, int SampleRate, float ReferenceDistance) Load(string path, float crossoverFrequency = 120f) {
+    public static ObjectHRTFDatabase Load(string path, float crossoverFrequency = 120f) {
         using var file = H5File.OpenRead(path);
 
         double[] srData = ReadAsDoubleArray(file.Dataset("Data.SamplingRate"));
@@ -59,7 +51,7 @@ public static class SOFAImporter {
         bool isCartesian = posType.Contains("cartesian", StringComparison.OrdinalIgnoreCase);
         bool isRadians = !isCartesian && posUnits.Contains("radian", StringComparison.OrdinalIgnoreCase);
 
-        (float x, float y, float r)[] positions = new (float, float, float)[measurements];
+        Vector3[] directions = new Vector3[measurements];
         double distanceSum = 0;
         int distanceCount = 0;
         for (int m = 0; m < measurements; m++) {
@@ -67,21 +59,25 @@ public static class SOFAImporter {
             double c1 = rawPos[m * 3 + 1];
             double c2 = rawPos[m * 3 + 2];
 
-            double azDeg, elDeg, radius;
+            double radius;
+            Vector3 dir;
             if (isCartesian) {
+                // SOFA cartesian: +x front, +y left, +z up -> Cavern: +X right, +Y up, +Z front
                 radius = Math.Sqrt(c0 * c0 + c1 * c1 + c2 * c2);
-                azDeg = Math.Atan2(c1, c0) * (180.0 / Math.PI);
-                elDeg = radius > 0 ? Math.Asin(Math.Clamp(c2 / radius, -1.0, 1.0)) * (180.0 / Math.PI) : 0;
+                dir = new Vector3((float)-c1, (float)c2, (float)c0);
             } else {
-                azDeg = isRadians ? c0 * (180.0 / Math.PI) : c0;
-                elDeg = isRadians ? c1 * (180.0 / Math.PI) : c1;
+                // SOFA spherical: +az left, +el up -> Cavern: +X right, +Y up, +Z front
+                double azRad = isRadians ? c0 : c0 * (Math.PI / 180.0);
+                double elRad = isRadians ? c1 : c1 * (Math.PI / 180.0);
                 radius = c2;
+                double cosEl = Math.Cos(elRad);
+                dir = new Vector3(
+                    (float)(-Math.Sin(azRad) * cosEl),
+                    (float)Math.Sin(elRad),
+                    (float)(Math.Cos(azRad) * cosEl));
             }
 
-            // SOFA spherical: +az = left, +el = up. Cavern: +y = right, -x = up.
-            float cavernX = (float)-elDeg;
-            float cavernY = NormalizeAzimuth((float)-azDeg);
-            positions[m] = (cavernX, cavernY, (float)radius);
+            directions[m] = dir.LengthSquared() > 1e-12f ? Vector3.Normalize(dir) : Vector3.UnitZ;
             if (radius > 0 && !double.IsNaN(radius) && !double.IsInfinity(radius)) {
                 distanceSum += radius;
                 distanceCount++;
@@ -91,17 +87,13 @@ public static class SOFAImporter {
 
         double[] rawDelay = TryReadOptionalDoubleArray(file, "Data.Delay");
 
-        List<(int Index, float X, float Y)> selected = SelectMeasurements(positions);
-
-        // Extract left/right IRs and find global peak so ILD across ears and directions is preserved.
-        float[][] leftIRs = new float[selected.Count][];
-        float[][] rightIRs = new float[selected.Count][];
-        int[] leftDelays = new int[selected.Count];
-        int[] rightDelays = new int[selected.Count];
+        float[][] leftIRs = new float[measurements][];
+        float[][] rightIRs = new float[measurements][];
+        int[] leftDelays = new int[measurements];
+        int[] rightDelays = new int[measurements];
         float globalPeak = 0;
 
-        for (int i = 0; i < selected.Count; i++) {
-            int m = selected[i].Index;
+        for (int m = 0; m < measurements; m++) {
             int leftOffset = (m * receivers) * irLength;
             int rightOffset = (m * receivers + 1) * irLength;
 
@@ -122,8 +114,8 @@ public static class SOFAImporter {
                 }
             }
 
-            leftIRs[i] = TrimTrailingZeros(left);
-            rightIRs[i] = TrimTrailingZeros(right);
+            leftIRs[m] = TrimTrailingZeros(left);
+            rightIRs[m] = TrimTrailingZeros(right);
 
             if (rawDelay != null) {
                 double dL = 0, dR = 0;
@@ -135,85 +127,24 @@ public static class SOFAImporter {
                     dR = rawDelay[1];
                 }
                 double minDelay = Math.Min(dL, dR);
-                leftDelays[i] = (int)Math.Round(Math.Max(0, dL - minDelay));
-                rightDelays[i] = (int)Math.Round(Math.Max(0, dR - minDelay));
+                leftDelays[m] = (int)Math.Round(Math.Max(0, dL - minDelay));
+                rightDelays[m] = (int)Math.Round(Math.Max(0, dR - minDelay));
             }
         }
 
         if (globalPeak > 0) {
             float scale = 1f / globalPeak;
-            for (int i = 0; i < selected.Count; i++) {
-                ScaleInPlace(leftIRs[i], scale);
-                ScaleInPlace(rightIRs[i], scale);
+            for (int m = 0; m < measurements; m++) {
+                ScaleInPlace(leftIRs[m], scale);
+                ScaleInPlace(rightIRs[m], scale);
             }
         }
 
-        VirtualChannel[] channels = new VirtualChannel[selected.Count];
-        for (int i = 0; i < selected.Count; i++) {
-            channels[i] = new VirtualChannel(selected[i].X, selected[i].Y, leftIRs[i], rightIRs[i],
-                leftDelays[i], rightDelays[i], sampleRate, crossoverFrequency);
+        ObjectHRTFPoint[] points = new ObjectHRTFPoint[measurements];
+        for (int m = 0; m < measurements; m++) {
+            points[m] = new ObjectHRTFPoint(directions[m], leftIRs[m], rightIRs[m], leftDelays[m], rightDelays[m]);
         }
-        return (channels, sampleRate, referenceDistance);
-    }
-
-    static List<(int Index, float X, float Y)> SelectMeasurements((float X, float Y, float R)[] positions) {
-        List<(int Index, float X, float Y)> result = new();
-        if (positions.Length <= 24) {
-            for (int m = 0; m < positions.Length; m++) {
-                result.Add((m, positions[m].X, positions[m].Y));
-            }
-            return result;
-        }
-
-        (double ux, double uy, double uz)[] unitVectors = new (double, double, double)[positions.Length];
-        for (int m = 0; m < positions.Length; m++) {
-            unitVectors[m] = ToUnitVector(positions[m].X, positions[m].Y);
-        }
-
-        HashSet<int> usedIndices = new();
-        foreach ((float targetX, float targetY) in canonicalDome) {
-            (double tx, double ty, double tz) = ToUnitVector(targetX, targetY);
-            int bestIndex = -1;
-            double bestDot = double.NegativeInfinity;
-
-            for (int m = 0; m < positions.Length; m++) {
-                double dot = tx * unitVectors[m].ux + ty * unitVectors[m].uy + tz * unitVectors[m].uz;
-                if (dot > bestDot) {
-                    bestDot = dot;
-                    bestIndex = m;
-                }
-            }
-
-            if (bestIndex < 0 || !usedIndices.Add(bestIndex)) {
-                continue;
-            }
-
-            // Snap to canonical coordinates if within 2 degrees so VirtualizerFilter.SetLayout recognizes center/front wall.
-            double angleDeg = Math.Acos(Math.Clamp(bestDot, -1.0, 1.0)) * (180.0 / Math.PI);
-            if (angleDeg <= 2.0) {
-                result.Add((bestIndex, targetX, targetY));
-            } else {
-                result.Add((bestIndex, positions[bestIndex].X, positions[bestIndex].Y));
-            }
-        }
-        return result;
-    }
-
-    static (double X, double Y, double Z) ToUnitVector(float cavernX, float cavernY) {
-        double el = -cavernX * (Math.PI / 180.0);
-        double az = cavernY * (Math.PI / 180.0);
-        double cosEl = Math.Cos(el);
-        return (cosEl * Math.Sin(az), Math.Sin(el), cosEl * Math.Cos(az));
-    }
-
-    static float NormalizeAzimuth(float degrees) {
-        degrees %= 360f;
-        if (degrees <= -180f) {
-            degrees += 360f;
-        } else if (degrees > 180f) {
-            degrees -= 360f;
-        }
-        return degrees == -0f ? 0f : degrees;
+        return new ObjectHRTFDatabase(points, sampleRate, referenceDistance, crossoverFrequency);
     }
 
     static float[] TrimTrailingZeros(float[] samples) {
